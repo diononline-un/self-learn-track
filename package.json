@@ -1,0 +1,52 @@
+{
+  "name": "self-learn-track",
+  "version": "1.0.0",
+  "description": "LearnTrack — Local-first, self-hostable workbench for video courses and academic research with portable .track.json state and zero-knowledge AES-256-GCM sync.",
+  "homepage": "https://learntrack.diononline.de",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/diononline-un/self-learn-track.git"
+  },
+  "bugs": {
+    "url": "https://github.com/diononline-un/self-learn-track/issues"
+  },
+  "author": "Dion Otto <kontakt@handschlag-digital.de> (https://handschlag-digital.de)",
+  "license": "MIT",
+  "keywords": [
+    "local-first",
+    "self-hosted",
+    "video-course-player",
+    "study-tracker",
+    "academic-research",
+    "pubmed",
+    "bibtex",
+    "pdf-reader",
+    "zero-knowledge",
+    "e2e-encryption",
+    "indexeddb",
+    "knowledge-management"
+  ],
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "companion": "node companion/server.mjs",
+    "test": "node --test --experimental-strip-types src/lib/*.test.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.8",
+    "@types/node": "^22.15.29",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "tailwindcss": "^4.1.8",
+    "typescript": "^5.8.3"
+  }
+}

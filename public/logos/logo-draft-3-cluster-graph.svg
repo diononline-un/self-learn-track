@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#121826" stroke="#243047" stroke-width="2"/>
+  <!-- Orthogonal study & cluster branches -->
+  <path d="M20 18V44H44" stroke="#E2E8F0" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20 31H38V20" stroke="#60A5FA" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Root topic node -->
+  <circle cx="20" cy="18" r="5" fill="#121826" stroke="#E2E8F0" stroke-width="3"/>
+  <!-- Active media node -->
+  <circle cx="38" cy="20" r="5.5" fill="#60A5FA"/>
+  <!-- Completed literature node -->
+  <circle cx="44" cy="44" r="5" fill="#4ADE80"/>
+  <!-- Pivot intersection -->
+  <circle cx="20" cy="31" r="3" fill="#FBBF24"/>
+</svg>

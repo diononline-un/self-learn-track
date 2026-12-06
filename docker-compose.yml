@@ -1,0 +1,14 @@
+services:
+  learntrack:
+    build: .
+    container_name: learntrack
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3030}:3000"
+    environment:
+      - NODE_ENV=production
+      - LEARNTRACK_DB_PATH=/app/data/learntrack.sqlite
+      # Optional: comma-separated invite codes to restrict new Sync Vault registrations
+      - LEARNTRACK_INVITE_CODES=${LEARNTRACK_INVITE_CODES:-}
+    volumes:
+      - ./data:/app/data

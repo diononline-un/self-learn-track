@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use LearnTrack in academic or engineering workflows, please cite it using this metadata."
+title: "LearnTrack: Local-First Study & Academic Research Workbench"
+type: software
+authors:
+  - given-names: Dion
+    family-names: Otto
+    affiliation: Handschlag Digital
+    email: kontakt@handschlag-digital.de
+repository-code: "https://github.com/diononline-un/self-learn-track"
+url: "https://learntrack.diononline.de"
+license: MIT
+keywords:
+  - local-first
+  - academic-research
+  - literature-review
+  - video-curriculum
+  - end-to-end-encryption
+  - pubmed
+  - bibtex

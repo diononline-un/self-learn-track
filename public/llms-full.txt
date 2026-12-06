@@ -1,0 +1,39 @@
+# LearnTrack — Full Technical & Architectural Reference
+
+URL: https://learntrack.diononline.de
+Repository: https://github.com/diononline-un/self-learn-track
+Author: Dion Otto (Handschlag Digital · https://handschlag-digital.de)
+License: MIT
+
+## 1. Why LearnTrack Exists
+
+Most learning platforms and literature managers force a trade-off: either upload gigabytes of private course videos and annotated PDFs to a vendor cloud, or track progress manually in text files. LearnTrack keeps media files in ordinary local folders (`0 bytes` uploaded) while giving learners and researchers an indexed browser workbench with exact auto-resume, timestamp and PDF page pins, nested topic clusters, portable `.track.json` backups, and optional client-side end-to-end encrypted state mirroring.
+
+## 2. Target Workflows
+
+1. **Self-Directed Software & Engineering Courses:**
+   - Links local numbered course directories (`001…070.mp4` + `.m3u8` + `.vtt`).
+   - Pairs `problem` and `solution` exercise files automatically.
+   - Tracks playback-speed-adjusted remaining time, daily streaks, frame snapshots, and spoken `.vtt`/`.srt` transcript search.
+2. **Academic Research & Literature Synthesis:**
+   - Organizes root research questions into nested sub-clusters and cross-cluster links tagged with open-source domain icons.
+   - Resolves PMIDs, DOIs, arXiv/bioRxiv/medRxiv preprints, and BibTeX exports via PubMed E-utilities, OpenAlex, and Unpaywall.
+   - Pins notes and revisit flags to exact PDF page numbers alongside structured takeaways.
+
+## 3. Privacy & Cryptographic Architecture
+
+- **Local Storage:** Playlists, clusters, watch positions, and notes live in browser `IndexedDB` and can auto-sync to a `.track.json` file inside the linked local folder (`FileSystemDirectoryHandle`).
+- **Zero-Knowledge Sync Vault (Optional):**
+  - `PBKDF2-SHA256` (`210,000` rounds) derives two domain-separated keys in the browser from `username + passcode`: an authentication verifier (`scrypt`-hashed on the server) and a non-exportable `AES-256-GCM` encryption key that never leaves the client.
+  - The server stores only `username`, `auth_salt`, `auth_hash`, `iv`, `ciphertext`, revision counter, and anonymous item counts in `node:sqlite`.
+  - No email address is collected, no third-party analytics or font CDNs are loaded, and users can permanently delete their server mirror in one click (Art. 17 GDPR).
+
+## 4. Self-Hosting
+
+```bash
+git clone https://github.com/diononline-un/self-learn-track.git
+cd self-learn-track
+docker compose up -d --build
+```
+
+Listens on `127.0.0.1:3030` with persistent SQLite data in `./data`. Optional `LEARNTRACK_INVITE_CODES` restricts vault registration on private instances.

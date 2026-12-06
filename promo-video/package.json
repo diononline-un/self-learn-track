@@ -1,0 +1,27 @@
+{
+  "name": "learntrack-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio",
+    "render:landscape": "remotion render src/index.ts Promo-Landscape out/learntrack-explainer-landscape.mp4",
+    "render:portrait": "remotion render src/index.ts Promo-Portrait out/learntrack-explainer-portrait.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.286",
+    "@remotion/transitions": "4.0.286",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "remotion": "4.0.286"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.6",
+    "typescript": "^5.8.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

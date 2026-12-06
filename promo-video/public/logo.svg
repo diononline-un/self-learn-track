@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#121826" stroke="#243047" stroke-width="2"/>
+  <!-- Archival margin gutter rule (forms vertical spine of L/T) -->
+  <line x1="22" y1="13" x2="22" y2="51" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+  <!-- Row 001: Completed -->
+  <circle cx="14" cy="20" r="3" fill="#4ADE80"/>
+  <rect x="28" y="17.5" width="22" height="5" rx="2.5" fill="#94A3B8"/>
+  <!-- Row 002: Active Play + Pin -->
+  <path d="M12 29.2L17.2 32L12 34.8V29.2Z" fill="#60A5FA"/>
+  <rect x="28" y="29" width="24" height="6" rx="3" fill="#60A5FA"/>
+  <rect x="45" y="29" width="4" height="8.5" rx="1" fill="#FBBF24"/>
+  <!-- Row 003: Next Track (completes L-base) -->
+  <circle cx="14" cy="44" r="2.5" stroke="#64748B" stroke-width="1.8"/>
+  <rect x="28" y="41.5" width="17" height="5" rx="2.5" fill="#E2E8F0"/>
+</svg>

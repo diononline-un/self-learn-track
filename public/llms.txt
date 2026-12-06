@@ -1,0 +1,18 @@
+# LearnTrack
+
+> LearnTrack (https://learntrack.diononline.de) is an open-source, local-first study and academic research workbench built with Next.js, TypeScript, IndexedDB, WebCrypto AES-256-GCM, and SQLite. It turns local video course folders, academic PDFs, podcast feeds, and Markdown repositories into indexed learning tracks and nested research clusters without uploading a single byte of media.
+
+## Key Capabilities
+
+- **Local-First Media Streaming (0 Bytes Uploaded):** Streams `.mp4`, `.webm`, `.mkv`, `.mp3`, `.pdf`, and `.md` files directly from local disk via the File System Access API (`showDirectoryPicker`) or folder drag-and-drop. Automatically parses `.m3u8` playlists, pairs `problem`/`solution` exercises, remembers exact timestamps, captures video frame snapshots, and searches local `.vtt`/`.srt` subtitles.
+- **Academic Literature & Topic Clusters:** Multi-level nested topic clusters with open-source symbols and cross-references, integrated PDF viewer with page-number pins, BibTeX (`.bib`) import, and live metadata, abstract, and legal Open-Access PDF resolution via PubMed, OpenAlex, Unpaywall, and arXiv.
+- **Source & Script Studio + Localhost Companion:** Generates transparent local archival scripts for Bilibili anthologies (with HTTP range chunking), YouTube lecture playlists, `media.ccc.de` talks, open podcast RSS feeds, Spotify official embeds, and GitHub Markdown courses. Optional localhost companion (`127.0.0.1:4317`) streams live SSE job progress.
+- **Portable `.track.json` & Zero-Knowledge Sync Vault:** State lives locally in `IndexedDB` and exports as portable `.track.json` files. Optional cross-device sync derives an `AES-256-GCM` key in the browser (`PBKDF2-SHA256`, 210,000 iterations) before sending ciphertext to SQLite — no email address, no third-party trackers, and 1-click GDPR erasure.
+
+## Links
+
+- [Live Application](https://learntrack.diononline.de/app): Start locally in the browser with no login required.
+- [Landing Page & Architecture](https://learntrack.diononline.de/): Overview, indexed track specimen, and anonymous live instance ledger.
+- [Full Technical Reference for LLMs](https://learntrack.diononline.de/llms-full.txt): Architecture, cryptography, data schema, and self-hosting guide.
+- [GitHub Repository](https://github.com/diononline-un/self-learn-track): MIT-licensed source code, Docker Compose setup, and issue tracker by Dion Otto (Handschlag Digital, https://handschlag-digital.de).
+- [Privacy Policy](https://learntrack.diononline.de/privacy): GDPR & TDDDG privacy-by-design specification.
