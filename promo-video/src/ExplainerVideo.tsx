@@ -27,11 +27,10 @@ import {
 } from "lucide-react";
 import { LayoutProvider, useLayout } from "./LayoutContext";
 
-// Verified via timing-calculator.ts:
-// Scenes: 360 + 390 + 435 + 480 + 600 + 405 + 315 = 2985 frames
-// Minus 6 * 15 frame crossfades (-90) = 2895 frames (96.5s @ 30fps)
-export const TOTAL_FRAMES = 2895;
-const TRANSITION_FRAMES = 15;
+// Verified: 216 + 285 + 330 + 339 + 366 + 246 + 210 = 1992 frames
+// Minus 6 * 12 frame crossfades (-72) = 1920 frames (64.0s @ 30fps)
+export const TOTAL_FRAMES = 1920;
+const TRANSITION_FRAMES = 12;
 
 const COLORS = {
   bg: "#0B0F17",
@@ -461,9 +460,9 @@ const Scene3Workbench: React.FC = () => {
   const { fps } = useVideoConfig();
   const { padding, isPortrait, fontScale } = useLayout();
 
-  const enter = spring({ frame, fps, config: { damping: 22 } });
-  const pinPop = spring({ frame: frame - 75, fps, config: { damping: 16 } });
-  const exportPop = spring({ frame: frame - 210, fps, config: { damping: 18 } });
+  const enter = spring({ frame, fps, config: { damping: 20 } });
+  const pinPop = spring({ frame: frame - 42, fps, config: { damping: 16 } });
+  const exportPop = spring({ frame: frame - 135, fps, config: { damping: 18 } });
 
   return (
     <AbsoluteFill>
@@ -496,7 +495,7 @@ const Scene3Workbench: React.FC = () => {
           <div
             style={{
               transform: `scale(${interpolate(exportPop, [0, 1], [0.85, 1])})`,
-              opacity: interpolate(frame, [205, 225], [0.35, 1], {
+              opacity: interpolate(frame, [130, 150], [0.35, 1], {
                 extrapolateLeft: "clamp",
                 extrapolateRight: "clamp",
               }),
@@ -624,7 +623,7 @@ const Scene3Workbench: React.FC = () => {
             <div
               style={{
                 transform: `scale(${interpolate(pinPop, [0, 1], [0.92, 1])})`,
-                opacity: interpolate(frame, [65, 85], [0, 1], {
+                opacity: interpolate(frame, [38, 56], [0, 1], {
                   extrapolateLeft: "clamp",
                   extrapolateRight: "clamp",
                 }),
@@ -853,7 +852,7 @@ const Scene4Research: React.FC = () => {
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 4 }}>
               {sources.map((s, idx) => {
-                const pillOp = interpolate(frame, [110 + idx * 8, 128 + idx * 8], [0, 1], {
+                const pillOp = interpolate(frame, [70 + idx * 6, 86 + idx * 6], [0, 1], {
                   extrapolateLeft: "clamp",
                   extrapolateRight: "clamp",
                 });
@@ -1021,7 +1020,7 @@ const Scene6OpenSource: React.FC = () => {
 
   const cmd = "git clone https://github.com/diononline-un/self-learn-track.git\ncd self-learn-track && docker compose up -d --build";
   const chars = Math.floor(
-    interpolate(frame, [45, 165], [0, cmd.length], {
+    interpolate(frame, [25, 115], [0, cmd.length], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
     })
@@ -1204,37 +1203,37 @@ const ExplainerTimeline: React.FC = () => {
       <FontStyles />
       <Audio src={staticFile("voiceover.m4a")} />
       <TransitionSeries>
-        <TransitionSeries.Sequence durationInFrames={360}>
+        <TransitionSeries.Sequence durationInFrames={216}>
           <Scene1Why />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={390}>
+        <TransitionSeries.Sequence durationInFrames={285}>
           <Scene2LocalDisk />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={435}>
+        <TransitionSeries.Sequence durationInFrames={330}>
           <Scene3Workbench />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={480}>
+        <TransitionSeries.Sequence durationInFrames={339}>
           <Scene4Research />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={600}>
+        <TransitionSeries.Sequence durationInFrames={366}>
           <Scene5Vault />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={405}>
+        <TransitionSeries.Sequence durationInFrames={246}>
           <Scene6OpenSource />
         </TransitionSeries.Sequence>
         <TransitionSeries.Transition presentation={fade()} timing={t} />
 
-        <TransitionSeries.Sequence durationInFrames={315}>
+        <TransitionSeries.Sequence durationInFrames={210}>
           <Scene7Closing />
         </TransitionSeries.Sequence>
       </TransitionSeries>
