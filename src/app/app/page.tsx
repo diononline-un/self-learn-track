@@ -1018,6 +1018,7 @@ export default function WorkspaceAppPage() {
         onClose={closeOnboarding}
         onQuickStartAiCourse={handleCreateAiPreset}
         onLinkFolder={() => openFolderFlow(null)}
+        onOpenSourceEnabler={() => setSourceModalOpen(true)}
       />
 
       <SourceEnablerModal

@@ -1,12 +1,21 @@
 "use client";
 
-import { FolderOpen, HardDriveDownload, Keyboard, Layers, ShieldCheck, X } from "lucide-react";
+import {
+  FolderOpen,
+  Globe,
+  HardDriveDownload,
+  Keyboard,
+  Layers,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 
 interface OnboardingModalProps {
   open: boolean;
   onClose: () => void;
   onQuickStartAiCourse: () => void;
   onLinkFolder: () => void;
+  onOpenSourceEnabler?: () => void;
 }
 
 export function OnboardingModal({
@@ -14,6 +23,7 @@ export function OnboardingModal({
   onClose,
   onQuickStartAiCourse,
   onLinkFolder,
+  onOpenSourceEnabler,
 }: OnboardingModalProps) {
   if (!open) return null;
 
@@ -28,10 +38,10 @@ export function OnboardingModal({
         <div className="flex items-start justify-between gap-3 border-b px-6 py-4">
           <div>
             <p className="font-mono-num text-xs text-[var(--fg-subtle)]">
-              Workspace guide · Keyboard shortcuts
+              How it works · Keyboard shortcuts
             </p>
             <h2 id="onboarding-title" className="mt-0.5 text-lg font-semibold">
-              Local study &amp; research workbench with zero uploads
+              Study local folders or online sources directly in your browser
             </h2>
           </div>
           <button
@@ -44,30 +54,41 @@ export function OnboardingModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto divide-y text-sm">
-          <div className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <div className="p-4 space-y-1.5">
+        <div className="min-h-0 flex-1 divide-y overflow-y-auto text-sm">
+          <div className="grid divide-y sm:grid-cols-2 sm:divide-y-0">
+            <div className="space-y-1.5 p-4 sm:border-b sm:border-r">
               <FolderOpen className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-semibold">1. Link local files</h3>
+              <h3 className="font-semibold">1. Link a local folder</h3>
               <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
-                Point to any local folder of videos, PDFs, audio, or Markdown. Media
-                streams straight from your disk and is never uploaded.
+                Point to any folder of videos, PDFs, audio, or Markdown on your disk.
+                Files stream locally with frame snapshots and <code>0 bytes</code>{" "}
+                uploaded.
               </p>
             </div>
 
-            <div className="p-4 space-y-1.5">
+            <div className="space-y-1.5 p-4 sm:border-b">
+              <Globe className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="font-semibold">2. Or open URLs in browser</h3>
+              <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
+                Paste YouTube playlists, PubMed/DOIs, arXiv PDFs, podcasts, or GitHub
+                courses — play immediately with timestamp notes or save open files to a
+                local folder in one click.
+              </p>
+            </div>
+
+            <div className="space-y-1.5 p-4 sm:border-r">
               <Layers className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-semibold">2. Choose focus mode</h3>
+              <h3 className="font-semibold">3. Choose focus mode</h3>
               <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
                 Switch between <strong>Zen</strong> (player only),{" "}
                 <strong>Standard</strong>, and <strong>Studio</strong> (takeaways,
-                timestamp pins, and transcript search).
+                timestamp/page pins, and transcript search).
               </p>
             </div>
 
-            <div className="p-4 space-y-1.5">
+            <div className="space-y-1.5 p-4">
               <HardDriveDownload className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="font-semibold">3. Portable state &amp; E2E sync</h3>
+              <h3 className="font-semibold">4. Portable state &amp; E2E sync</h3>
               <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
                 Progress and notes live in your browser&apos;s <code>IndexedDB</code>.
                 Export a portable <code>.track.json</code> file anytime or mirror
@@ -76,7 +97,7 @@ export function OnboardingModal({
             </div>
           </div>
 
-          <div className="bg-[var(--bg-muted)] px-6 py-4 space-y-2.5">
+          <div className="space-y-2.5 bg-[var(--bg-muted)] px-6 py-4">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Keyboard className="h-4 w-4 text-[var(--fg-muted)]" />
               <span>Player keyboard shortcuts</span>
@@ -128,26 +149,39 @@ export function OnboardingModal({
                 onClose();
                 onLinkFolder();
               }}
-              className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
+              className="btn-primary inline-flex min-h-8 items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
             >
               <FolderOpen className="h-3.5 w-3.5" />
               <span>Select local folder</span>
             </button>
+            {onOpenSourceEnabler && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSourceEnabler();
+                }}
+                className="btn-ghost inline-flex min-h-8 items-center gap-1.5 px-3 py-2 text-xs font-medium"
+              >
+                <Globe className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>From URL / playlist / DOI</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onQuickStartAiCourse();
               }}
-              className="btn-ghost inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium"
+              className="btn-ghost inline-flex min-h-8 items-center gap-1.5 px-3 py-2 text-xs font-medium"
             >
-              <span>Load sample track (AI Coding · 70 parts)</span>
+              <span>Load sample track</span>
             </button>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="btn-ghost px-3 py-1.5 text-xs font-medium"
+            className="btn-ghost min-h-8 px-3 py-1.5 text-xs font-medium"
           >
             Close
           </button>

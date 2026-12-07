@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FolderOpen,
   GitFork,
+  Globe,
   HardDrive,
   Lock,
   MessageSquarePlus,
@@ -14,7 +15,6 @@ import {
   Play,
   Server,
   ShieldCheck,
-  Terminal,
 } from "lucide-react";
 import {
   Footer,
@@ -69,6 +69,14 @@ const jsonLd = {
           acceptedAnswer: {
             "@type": "Answer",
             text: "The optional sync vault derives an AES-256-GCM key locally in your browser via PBKDF2-SHA256 (210,000 rounds) before uploading ciphertext. No email address is collected and server mirrors can be erased in one click.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Do I need terminal commands to import YouTube playlists, PDFs, or GitHub courses?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "No. YouTube playlists, Bilibili talks, PubMed/DOI lookups, arXiv preprints, podcasts, and GitHub Markdown courses open directly in your browser with synced timestamp notes, and Open-Access files can be saved straight into a local folder via the browser File System Access API.",
           },
         },
       ],
@@ -416,10 +424,12 @@ export default function LandingPage() {
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Terminal className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+                    <Globe className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
                     <span>
-                      Generates local archival scripts for Bilibili, YouTube,{" "}
-                      <code>media.ccc.de</code>, and GitHub Markdown curricula.
+                      Opens YouTube playlists, Bilibili lectures, <code>media.ccc.de</code>{" "}
+                      talks, and GitHub Markdown courses straight in your browser with live
+                      timestamp sync (plus optional offline downloaders for Windows, macOS,
+                      and Linux).
                     </span>
                   </li>
                 </ul>
@@ -448,8 +458,8 @@ export default function LandingPage() {
                     <Microscope className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
                     <span>
                       Live metadata lookup for PubMed, DOIs (OpenAlex and Unpaywall),
-                      arXiv, bioRxiv, medRxiv, and BibTeX with legal Open-Access PDF
-                      links.
+                      arXiv, bioRxiv, medRxiv, and BibTeX — open immediately or save
+                      Open-Access PDFs directly into a local folder in one browser click.
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -528,8 +538,9 @@ export default function LandingPage() {
                 </div>
                 <p className="text-[var(--fg-muted)]">
                   Decrypt your vault on a second computer: every cluster, note, and
-                  timestamp loads right away. Point to your local media folder or re-run
-                  the source script to continue playback.
+                  timestamp loads right away. Stream online playlists directly in your
+                  browser, save open files to a folder in one click, or re-link your local
+                  media folder.
                 </p>
               </div>
               <div className="font-mono-num text-xs text-[var(--fg-subtle)]">

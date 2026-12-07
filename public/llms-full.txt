@@ -15,9 +15,10 @@ Most learning platforms and literature managers force a trade-off: either upload
    - Links local numbered course directories (`001…070.mp4` + `.m3u8` + `.vtt`).
    - Pairs `problem` and `solution` exercise files automatically.
    - Tracks playback-speed-adjusted remaining time, daily streaks, frame snapshots, and spoken `.vtt`/`.srt` transcript search.
+   - Opens YouTube lecture playlists, Bilibili talks, `media.ccc.de` recordings, and GitHub Markdown curricula directly in the browser with live timestamp sync (no CLI required).
 2. **Academic Research & Literature Synthesis:**
    - Organizes root research questions into nested sub-clusters and cross-cluster links tagged with open-source domain icons.
-   - Resolves PMIDs, DOIs, arXiv/bioRxiv/medRxiv preprints, and BibTeX exports via PubMed E-utilities, OpenAlex, and Unpaywall.
+   - Resolves PMIDs, DOIs, arXiv/bioRxiv/medRxiv preprints, and BibTeX exports via PubMed E-utilities, OpenAlex, and Unpaywall, and saves CORS-open files directly to a local folder in one browser click (`showDirectoryPicker`).
    - Pins notes and revisit flags to exact PDF page numbers alongside structured takeaways.
 
 ## 3. Privacy & Cryptographic Architecture
