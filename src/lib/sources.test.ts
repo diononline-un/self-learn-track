@@ -5,8 +5,10 @@ import { bibEntriesToTrackItems, parseBibtex } from "./bibtex-parser.ts";
 import {
   buildScriptForSource,
   extractBilibiliBvid,
+  resolveBilibiliInBrowser,
   resolveSpotifyEmbeds,
 } from "./sources.ts";
+import { extractYoutubeVideoId, parseYoutubeInput } from "./youtube-browser.ts";
 import { buildTrackFromFiles } from "./course-parser.ts";
 
 test("parseVttOrSrt strips inline VTT tags, deduplicates rolling cues, and parses timestamps", () => {
@@ -94,4 +96,48 @@ test("Bilibili script generator includes --http-chunk-size 10M range fix and Spo
     spotify.items[0].embedUrl,
     "https://open.spotify.com/embed/episode/4rOoJ6Egrf8K2IrywzwOMk?utm_source=generator"
   );
+});
+
+test("YouTube and Bilibili browser resolvers parse watch+playlist URLs and cross-OS scripts", () => {
+  const parsed = parseYoutubeInput(
+    "https://www.youtube.com/watch?v=t1URTKw_450&list=PLFZtry6b0WR7o6UF9_7jZwW-YtptlDm8P"
+  );
+  assert.deepEqual(parsed.videoIds, ["t1URTKw_450"]);
+  assert.deepEqual(parsed.playlistIds, ["PLFZtry6b0WR7o6UF9_7jZwW-YtptlDm8P"]);
+
+  assert.equal(
+    extractYoutubeVideoId("https://www.youtube-nocookie.com/embed/t1URTKw_450?enablejsapi=1"),
+    "t1URTKw_450"
+  );
+  assert.equal(
+    extractYoutubeVideoId("https://www.youtube-nocookie.com/embed/videoseries?list=PL1234567890"),
+    null
+  );
+
+  const bili = resolveBilibiliInBrowser(
+    "https://www.bilibili.com/video/BV1MGbZ6HEYT/?p=2",
+    "AI Crash Course"
+  );
+  assert.equal(bili.items.length, 1);
+  assert.ok(bili.items[0].embedUrl?.includes("player.bilibili.com"));
+  assert.ok(bili.items[0].embedUrl?.includes("page=2"));
+
+  const winBat = buildScriptForSource({
+    platform: "youtube",
+    rawUrl: "https://www.youtube.com/watch?v=t1URTKw_450",
+    folderSlug: "yt-course",
+    title: "YT Course",
+    osTarget: "windows",
+  });
+  assert.equal(winBat.fileName, "fetch-yt-course.bat");
+  assert.ok(winBat.script.includes("yt-dlp"));
+
+  const macCmd = buildScriptForSource({
+    platform: "youtube",
+    rawUrl: "https://www.youtube.com/watch?v=t1URTKw_450",
+    folderSlug: "yt-course",
+    title: "YT Course",
+    osTarget: "mac",
+  });
+  assert.equal(macCmd.fileName, "fetch-yt-course.command");
 });

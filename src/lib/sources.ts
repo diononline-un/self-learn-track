@@ -51,6 +51,189 @@ export function extractBilibiliBvid(input: string): string | null {
   return m ? m[1] : null;
 }
 
+export function resolveBilibiliInBrowser(
+  rawInput: string,
+  customTitle?: string
+): ResolvedSourcePreview {
+  const entries: { bvid: string; page: number; sourceUrl: string }[] = [];
+  const seen = new Set<string>();
+
+  for (const token of rawInput.split(/[\r\n,\s]+/)) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    const bvid = extractBilibiliBvid(trimmed);
+    if (!bvid) continue;
+    const pageMatch = trimmed.match(/[?&]p=(\d+)/i);
+    const page = pageMatch ? Math.max(1, Number(pageMatch[1]) || 1) : 1;
+    const key = `${bvid}:p${page}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      entries.push({
+        bvid,
+        page,
+        sourceUrl: `https://www.bilibili.com/video/${bvid}/${page > 1 ? `?p=${page}` : ""}`,
+      });
+    }
+  }
+
+  if (entries.length === 0) {
+    throw new Error(
+      "Please paste at least one Bilibili video URL or BV ID (e.g. https://www.bilibili.com/video/BV1MGbZ6HEYT/)."
+    );
+  }
+
+  const baseTitle =
+    customTitle?.trim() ||
+    (entries.length === 1
+      ? `Bilibili lecture (${entries[0].bvid})`
+      : `Bilibili anthology (${entries.length} parts)`);
+
+  const items: TrackItem[] = entries.map((entry, idx) => {
+    const code = String(idx + 1).padStart(3, "0");
+    const partLabel =
+      entries.length > 1 || entry.page > 1
+        ? `${baseTitle} · Part ${entry.page > 1 ? entry.page : idx + 1}`
+        : baseTitle;
+    return {
+      id: `bili-${entry.bvid}-p${entry.page}`,
+      kind: "video",
+      order: idx,
+      code,
+      title: partLabel,
+      fileName: `${code}_${entry.bvid}_p${entry.page}.mp4`,
+      sourceUrl: entry.sourceUrl,
+      embedUrl: `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(
+        entry.bvid
+      )}&page=${entry.page}&high_quality=1&autoplay=0`,
+      citation: { venue: "Bilibili" },
+      acquisitionStatus: "remote-stream",
+      durationSec: 0,
+      watchedSec: 0,
+      completed: false,
+      takeaway: "",
+      notes: [],
+    };
+  });
+
+  return {
+    platform: "bilibili",
+    title: baseTitle,
+    folderSlug: slugify(baseTitle).slice(0, 40) || `bilibili-${entries[0].bvid.toLowerCase()}`,
+    originUrl: entries[0].sourceUrl,
+    description: `${items.length} ${
+      items.length === 1 ? "video" : "videos"
+    } ready via embedded player (or link downloaded .mp4 folder anytime)`,
+    items,
+    needsLocalScript: true,
+  };
+}
+
+export async function resolvePdfWebpageInBrowser(
+  rawInput: string,
+  customTitle?: string
+): Promise<ResolvedSourcePreview> {
+  const tokens = rawInput
+    .split(/[\r\n,\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^https?:\/\//i.test(s));
+
+  if (tokens.length === 0) {
+    throw new Error("Please paste a webpage URL or direct .pdf / .mp4 / .md links.");
+  }
+
+  const discovered = new Set<string>();
+  const pageUrls: string[] = [];
+
+  for (const url of tokens) {
+    const cleanPath = url.split("#")[0].split("?")[0].toLowerCase();
+    if (/\.(pdf|mp4|md|markdown)$/i.test(cleanPath)) {
+      discovered.add(url.split("#")[0]);
+    } else {
+      pageUrls.push(url);
+    }
+  }
+
+  const warnings: string[] = [];
+  for (const pageUrl of pageUrls) {
+    try {
+      const res = await fetch(pageUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const html = await res.text();
+      for (const m of html.matchAll(/href=["']([^"'#]+)["']/gi)) {
+        try {
+          const resolved = new URL(m[1], pageUrl).toString();
+          const path = new URL(resolved).pathname.toLowerCase();
+          if (/\.(pdf|mp4|md|markdown)$/i.test(path)) {
+            discovered.add(resolved);
+          }
+        } catch {
+          // Ignore malformed relative href
+        }
+      }
+    } catch {
+      warnings.push(
+        `The host for ${pageUrl} blocks direct browser scanning. Tip: Right-click and paste direct .pdf links here (one per line), or save the PDFs into a local folder and click Link local folder.`
+      );
+    }
+  }
+
+  const urls = Array.from(discovered);
+  const items: TrackItem[] = urls.map((url, idx) => {
+    const code = String(idx + 1).padStart(3, "0");
+    let rawName = `document-${idx + 1}.pdf`;
+    try {
+      const p = decodeURIComponent(new URL(url).pathname);
+      rawName = p.split("/").filter(Boolean).pop() || rawName;
+    } catch {
+      // Keep fallback name
+    }
+    const extMatch = rawName.match(/\.(pdf|mp4|md|markdown)$/i);
+    const ext = (extMatch?.[1] || "pdf").toLowerCase();
+    const kind = ext === "mp4" ? "video" : ext === "md" || ext === "markdown" ? "markdown" : "pdf";
+    const cleanStem = rawName
+      .replace(/\.(pdf|mp4|md|markdown)$/i, "")
+      .replace(/[-_]+/g, " ")
+      .trim();
+    const safeFile = `${code}_${slugify(cleanStem || "doc").slice(0, 42)}.${
+      ext === "markdown" ? "md" : ext
+    }`;
+    return {
+      id: `doc-${idx + 1}-${slugify(cleanStem).slice(0, 18)}`,
+      kind,
+      order: idx,
+      code,
+      title: cleanStem || rawName,
+      fileName: safeFile,
+      sourceUrl: url,
+      directMediaUrl: url,
+      acquisitionStatus: "remote-stream",
+      durationSec: 0,
+      watchedSec: 0,
+      completed: false,
+      takeaway: "",
+      notes: [],
+    };
+  });
+
+  const title =
+    customTitle?.trim() ||
+    (items.length > 0 ? `Document track (${items.length} files)` : "Document collection");
+
+  return {
+    platform: "pdf-page",
+    title,
+    folderSlug: slugify(title).slice(0, 40) || "document-collection",
+    originUrl: pageUrls[0] || urls[0],
+    description:
+      items.length > 0
+        ? `${items.length} direct documents ready to open or save into a local folder`
+        : "Paste direct .pdf links above to open them straight in your browser",
+    items,
+    warnings: warnings.length > 0 ? warnings : undefined,
+    needsLocalScript: pageUrls.length > 0 || items.length > 0,
+  };
+}
+
 export function parseSpotifyUrls(input: string): {
   kind: "episode" | "show" | "track";
   id: string;
@@ -715,6 +898,8 @@ export function resolveSpotifyEmbeds(rawInput: string): ResolvedSourcePreview {
   };
 }
 
+export type ScriptOsTarget = "linux" | "mac" | "windows";
+
 export function buildScriptForSource(opts: {
   platform: SourcePlatform;
   rawUrl: string;
@@ -722,8 +907,17 @@ export function buildScriptForSource(opts: {
   title: string;
   quality?: VideoQualityPreset;
   items?: TrackItem[];
+  osTarget?: ScriptOsTarget;
 }): { fileName: string; script: string; summary: string } {
-  const { platform, rawUrl, folderSlug, title, quality = "1080p-h264", items = [] } = opts;
+  const {
+    platform,
+    rawUrl,
+    folderSlug,
+    title,
+    quality = "1080p-h264",
+    items = [],
+    osTarget = "linux",
+  } = opts;
   const targetDir = `$HOME/Videos/${folderSlug}`;
   const docsDir = `$HOME/Documents/LearnTrack/${folderSlug}`;
 
@@ -734,10 +928,55 @@ export function buildScriptForSource(opts: {
         ? "bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=720]+ba/b"
         : "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*+ba/b";
 
+  if (osTarget === "windows") {
+    const cleanUrl = rawUrl.trim().replace(/"/g, "");
+    if (platform === "youtube" || platform === "bilibili") {
+      const extraBili = platform === "bilibili" ? "--http-chunk-size 10M " : "--write-subs --write-auto-subs --sub-langs \"en.*,de.*\" --sub-format vtt ";
+      return {
+        fileName: `fetch-${folderSlug}.bat`,
+        summary: "Double-clickable Windows script (requires yt-dlp installed, e.g. via `winget install yt-dlp`).",
+        script: `@echo off
+setlocal
+set "TARGET_DIR=%USERPROFILE%\\Videos\\${folderSlug}"
+if not exist "%TARGET_DIR%\\.metadata" mkdir "%TARGET_DIR%\\.metadata"
+cd /d "%TARGET_DIR%"
+echo Downloading into %TARGET_DIR% ...
+yt-dlp --newline ${extraBili}--download-archive ".metadata\\archive.txt" -f "${formatSelector}" --merge-output-format mp4 -o "%%(playlist_index&{:03d} |)s%%(title)s.%%(ext)s" "${cleanUrl}"
+echo.
+echo Done! Open LearnTrack and link folder: %TARGET_DIR%
+pause
+`,
+      };
+    }
+    const downloadable = items.filter((i) => Boolean(i.directMediaUrl));
+    const winLines = downloadable.map(
+      (it) =>
+        `if not exist "${it.fileName}" curl.exe -fL --retry 3 -A "Mozilla/5.0" -o "${it.fileName}" "${(
+          it.directMediaUrl || ""
+        ).replace(/"/g, "")}"`
+    );
+    return {
+      fileName: `download-${folderSlug}.bat`,
+      summary: "Double-clickable Windows downloader using built-in curl.exe.",
+      script: `@echo off
+setlocal
+set "TARGET_DIR=%USERPROFILE%\\Documents\\LearnTrack\\${folderSlug}"
+if not exist "%TARGET_DIR%" mkdir "%TARGET_DIR%"
+cd /d "%TARGET_DIR%"
+${winLines.join("\r\n")}
+echo.
+echo Done! Link folder in LearnTrack: %TARGET_DIR%
+pause
+`,
+    };
+  }
+
+  const unixExt = osTarget === "mac" ? "command" : "sh";
+
   if (platform === "bilibili") {
     const cleanUrl = rawUrl.trim();
     return {
-      fileName: `fetch-${folderSlug}.sh`,
+      fileName: `fetch-${folderSlug}.${unixExt}`,
       summary:
         "Downloads Bilibili anthology/series using HTTP range chunking (--http-chunk-size 10M against HTTP 567/403), resume archive, embedded metadata, and generates the .m3u8 playlist.",
       script: `#!/usr/bin/env bash
@@ -794,7 +1033,7 @@ PY
   if (platform === "youtube") {
     const cleanUrl = rawUrl.trim();
     return {
-      fileName: `fetch-${folderSlug}.sh`,
+      fileName: `fetch-${folderSlug}.${unixExt}`,
       summary:
         "Downloads YouTube lecture/playlist as H.264 MP4 along with time-coded .vtt subtitles (enabling instant local transcript search) and a .m3u8 playlist.",
       script: `#!/usr/bin/env bash
@@ -920,7 +1159,7 @@ print(f"Done. Link this folder in LearnTrack: {TARGET_DIR}")
     const subpath = m?.[4]?.replace(/^\/+|\/+$/g, "") || "";
 
     return {
-      fileName: `clone-${folderSlug}.sh`,
+      fileName: `clone-${folderSlug}.${unixExt}`,
       summary:
         "Performs a lightweight git sparse-checkout of the selected docs/course subfolder.",
       script: `#!/usr/bin/env bash
@@ -954,7 +1193,7 @@ fi`
   );
 
   return {
-    fileName: `download-${folderSlug}.sh`,
+    fileName: `download-${folderSlug}.${unixExt}`,
     summary: `Downloads ${downloadable.length} directly accessible files (Open-Access PDFs / episodes / talks) using exact LearnTrack filenames.`,
     script: `#!/usr/bin/env bash
 # LearnTrack — Batch Downloader for Open-Access / Authorized Sources

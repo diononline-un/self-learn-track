@@ -2,12 +2,12 @@ import type { NextConfig } from "next";
 
 const cspHeader = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://i.ytimg.com",
   "font-src 'self' data:",
   "media-src 'self' blob: http://127.0.0.1:4317 https:",
-  "frame-src 'self' blob: https://open.spotify.com",
+  "frame-src 'self' blob: https://open.spotify.com https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com",
   "object-src 'self' blob:",
   "connect-src 'self' http://127.0.0.1:4317 https://eutils.ncbi.nlm.nih.gov https://api.openalex.org https://api.unpaywall.org https://api.github.com https://raw.githubusercontent.com https://media.ccc.de https://itunes.apple.com https:",
   "base-uri 'self'",

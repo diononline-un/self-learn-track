@@ -27,7 +27,7 @@ interface FileSystemHandleLike {
 interface FileHandleLike {
   getFile: () => Promise<File>;
   createWritable: () => Promise<{
-    write: (data: string) => Promise<void>;
+    write: (data: string | Blob | Uint8Array) => Promise<void>;
     close: () => Promise<void>;
   }>;
 }
@@ -160,13 +160,47 @@ export function supportsDirectoryPicker(): boolean {
   );
 }
 
-export async function pickLocalDirectory(): Promise<DirectoryHandleLike> {
+export async function pickLocalDirectory(
+  mode: "read" | "readwrite" = "read"
+): Promise<DirectoryHandleLike> {
   const picker = (
     window as unknown as {
       showDirectoryPicker: (opts?: { mode?: "read" | "readwrite" }) => Promise<DirectoryHandleLike>;
     }
   ).showDirectoryPicker;
-  return picker({ mode: "read" });
+  return picker({ mode });
+}
+
+export async function saveDirectItemsToFolder(
+  handle: DirectoryHandleLike,
+  items: { fileName: string; directMediaUrl?: string }[],
+  onProgress?: (done: number, total: number, currentFile: string) => void
+): Promise<{ savedCount: number; blockedCount: number }> {
+  const targets = items.filter((i) => Boolean(i.directMediaUrl));
+  let savedCount = 0;
+  let blockedCount = 0;
+
+  for (let idx = 0; idx < targets.length; idx += 1) {
+    const item = targets[idx];
+    onProgress?.(idx, targets.length, item.fileName);
+    try {
+      const res = await fetch(item.directMediaUrl!);
+      if (!res.ok) {
+        blockedCount += 1;
+        continue;
+      }
+      const blob = await res.blob();
+      const fh = await handle.getFileHandle(item.fileName, { create: true });
+      const writable = await fh.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      savedCount += 1;
+    } catch {
+      blockedCount += 1;
+    }
+  }
+  onProgress?.(targets.length, targets.length, "");
+  return { savedCount, blockedCount };
 }
 
 export async function ensureHandlePermission(

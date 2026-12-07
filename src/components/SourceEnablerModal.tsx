@@ -5,9 +5,12 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ChevronDown,
   Copy,
   Download,
   FileCode2,
+  FolderDown,
+  Globe,
   Headphones,
   Loader2,
   Microscope,
@@ -23,17 +26,28 @@ import { formatTimestamp, slugify } from "@/lib/course-parser";
 import {
   buildScriptForSource,
   buildTrackFromResolvedPreview,
-  extractBilibiliBvid,
   type ResolvedSourcePreview,
   resolveArxivPreprints,
+  resolveBilibiliInBrowser,
   resolveGithubMarkdownCourse,
   resolveMediaCcc,
+  resolvePdfWebpageInBrowser,
   resolvePodcastRssOrSearch,
   resolvePubmedAndDois,
   resolveSpotifyEmbeds,
+  type ScriptOsTarget,
   type VideoQualityPreset,
 } from "@/lib/sources";
+import {
+  type DirectoryHandleLike,
+  pickLocalDirectory,
+  readAllFilesFromHandle,
+  saveDirectItemsToFolder,
+  supportsDirectoryPicker,
+  writeTrackBackupIntoFolder,
+} from "@/lib/storage";
 import type { LearningTrack, SourcePlatform } from "@/lib/types";
+import { resolveYoutubeInBrowser } from "@/lib/youtube-browser";
 
 const COMPANION_URL = "http://127.0.0.1:4317";
 
@@ -61,13 +75,19 @@ interface CompanionJob {
   parts: CompanionJobPart[];
 }
 
+export interface LinkedFolderBootstrap {
+  handle: DirectoryHandleLike;
+  files: Map<string, File>;
+  notice?: string;
+}
+
 interface SourceEnablerModalProps {
   open: boolean;
   activeClusterId: string | null;
   disclaimerAlreadyAccepted: boolean;
   onAcceptDisclaimer: () => void;
   onClose: () => void;
-  onCreateTrack: (track: LearningTrack) => void;
+  onCreateTrack: (track: LearningTrack, linkedFolder?: LinkedFolderBootstrap) => void;
 }
 
 type CategoryTab = "science" | "video" | "audio" | "dev";
@@ -82,14 +102,14 @@ const SOURCES_BY_CATEGORY: Record<
       label: "PubMed / DOI (OpenAlex)",
       placeholder:
         "Paste multiple PubMed URLs, PMIDs, or DOIs (one per line):\nhttps://pubmed.ncbi.nlm.nih.gov/31452104/\n10.1038/s41586-021-03819-2",
-      hint: "Fetches titles, authors, year, and abstracts live and detects legal Open-Access PDF links (PMC / OpenAlex).",
+      hint: "Fetches titles, authors, year, and abstracts in your browser and detects legal Open-Access PDFs.",
     },
     {
       id: "arxiv-preprint",
       label: "arXiv / bioRxiv / medRxiv",
       placeholder:
         "arXiv URLs, IDs, or preprint DOIs:\nhttps://arxiv.org/abs/2303.08774\n10.1101/2024.01.01.573821",
-      hint: "Open-Access preprints with abstracts and direct PDF download links.",
+      hint: "Open-Access preprints ready to read immediately in your browser or save directly into a local folder.",
     },
     {
       id: "bibtex",
@@ -100,29 +120,31 @@ const SOURCES_BY_CATEGORY: Record<
     },
     {
       id: "pdf-page",
-      label: "Webpage of PDFs",
-      placeholder: "https://ocw.mit.edu/courses/.../lecture-notes/",
-      hint: "Scans a public lecture or report webpage for directly linked .pdf, .mp4, and .md documents.",
+      label: "Direct PDFs / webpage",
+      placeholder:
+        "Paste direct .pdf / .md links (one per line) or an open lecture webpage:\nhttps://arxiv.org/pdf/2303.08774.pdf",
+      hint: "Opens direct PDF or Markdown links right in LearnTrack and can save CORS-open files straight into a folder.",
     },
   ],
   video: [
     {
+      id: "youtube",
+      label: "YouTube playlist / lecture",
+      placeholder:
+        "https://www.youtube.com/playlist?list=PL...\nhttps://www.youtube.com/watch?v=...",
+      hint: "Loads playlist episodes directly in your browser with synced timestamp notes and revisit pins — zero install required.",
+    },
+    {
       id: "bilibili",
       label: "Bilibili anthology",
       placeholder: "https://www.bilibili.com/video/BV1MGbZ6HEYT/",
-      hint: "Uses HTTP range chunking (--http-chunk-size 10M against HTTP 567/403), H.264/AV1 selection, resume archive, and .m3u8 generation.",
-    },
-    {
-      id: "youtube",
-      label: "YouTube playlist / lecture",
-      placeholder: "https://www.youtube.com/playlist?list=PL...",
-      hint: "Downloads videos alongside time-coded .vtt subtitles, enabling instant offline transcript search inside the player.",
+      hint: "Opens directly in LearnTrack via embedded player, or optionally downloads offline .mp4 files.",
     },
     {
       id: "media-ccc",
       label: "media.ccc.de talks",
       placeholder: "https://media.ccc.de/v/38c3-...",
-      hint: "Official Chaos Computer Club API (Creative Commons talks with direct HD MP4 streaming and download).",
+      hint: "Official Chaos Computer Club API — Creative Commons HD talks ready for instant browser streaming or local saving.",
     },
   ],
   audio: [
@@ -131,7 +153,7 @@ const SOURCES_BY_CATEGORY: Record<
       label: "Open podcast RSS / search",
       placeholder:
         "Podcast name (e.g. Huberman Lab) OR direct RSS feed URL:\nhttps://feeds.megaphone.fm/...",
-      hint: "Resolves open RSS feeds with direct DRM-free .mp3 episodes for streaming or offline archiving.",
+      hint: "Resolves open RSS feeds with direct DRM-free .mp3 episodes for immediate browser playback.",
     },
     {
       id: "spotify-embed",
@@ -145,10 +167,18 @@ const SOURCES_BY_CATEGORY: Record<
       id: "github-md",
       label: "GitHub Markdown course",
       placeholder: "https://github.com/owner/repo/tree/main/docs",
-      hint: "Imports all .md chapters from a public repository folder as a readable, checkable Markdown learning track.",
+      hint: "Imports all .md chapters from a public repository folder — read immediately or save straight to a local folder.",
     },
   ],
 };
+
+function detectDefaultOs(): ScriptOsTarget {
+  if (typeof navigator === "undefined") return "linux";
+  const ua = navigator.userAgent.toLowerCase();
+  if (ua.includes("win")) return "windows";
+  if (ua.includes("mac")) return "mac";
+  return "linux";
+}
 
 export function SourceEnablerModal({
   open,
@@ -163,10 +193,16 @@ export function SourceEnablerModal({
   const [rawInput, setRawInput] = useState("");
   const [customTitle, setCustomTitle] = useState("");
   const [quality, setQuality] = useState<VideoQualityPreset>("1080p-h264");
+  const [osTarget, setOsTarget] = useState<ScriptOsTarget>("linux");
   const [disclaimerChecked, setDisclaimerChecked] = useState(disclaimerAlreadyAccepted);
 
   const [companion, setCompanion] = useState<CompanionHealth | null>(null);
   const [loading, setLoading] = useState(false);
+  const [savingFolder, setSavingFolder] = useState<{
+    done: number;
+    total: number;
+    file: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ResolvedSourcePreview | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
@@ -174,13 +210,24 @@ export function SourceEnablerModal({
   const [activeJob, setActiveJob] = useState<CompanionJob | null>(null);
 
   useEffect(() => {
+    setOsTarget(detectDefaultOs());
+  }, []);
+
+  useEffect(() => {
     setDisclaimerChecked(disclaimerAlreadyAccepted);
   }, [disclaimerAlreadyAccepted]);
 
   const checkCompanion = useCallback(async () => {
+    if (typeof window !== "undefined") {
+      const host = window.location.hostname;
+      if (host !== "localhost" && host !== "127.0.0.1") {
+        setCompanion(null);
+        return;
+      }
+    }
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1200);
+      const timer = setTimeout(() => ctrl.abort(), 900);
       const res = await fetch(`${COMPANION_URL}/health`, { signal: ctrl.signal });
       clearTimeout(timer);
       if (res.ok) {
@@ -188,7 +235,7 @@ export function SourceEnablerModal({
         return;
       }
     } catch {
-      // Fallback to browser script mode
+      // Pure browser mode
     }
     setCompanion(null);
   }, []);
@@ -249,7 +296,7 @@ export function SourceEnablerModal({
           folderSlug: slugify(customTitle.trim() || `bibtex-${parsed[0].key}`),
           description: `${items.length} literature entries imported from BibTeX`,
           items,
-          needsLocalScript: items.some((i) => Boolean(i.sourceUrl)),
+          needsLocalScript: items.some((i) => Boolean(i.directMediaUrl)),
         };
       } else if (platform === "media-ccc") {
         resolved = await resolveMediaCcc(rawInput);
@@ -296,49 +343,43 @@ export function SourceEnablerModal({
                 directUrl?: string;
               },
               idx: number
-            ) => ({
-              id: `part-${idx + 1}`,
-              kind: p.fileName?.toLowerCase().endsWith(".pdf") ? "pdf" : kind,
-              order: idx,
-              code: p.code || String(idx + 1).padStart(3, "0"),
-              title: p.title,
-              fileName: p.fileName,
-              sourceUrl: p.sourceUrl || rawInput.trim(),
-              directMediaUrl: p.directUrl,
-              acquisitionStatus: "pending-download",
-              durationSec: p.durationSec || 0,
-              watchedSec: 0,
-              completed: false,
-              takeaway: "",
-              notes: [],
-            })
+            ) => {
+              const src = p.sourceUrl || rawInput.trim();
+              const ytMatch = src.match(/[?&]v=([A-Za-z0-9_-]{11})/);
+              const biliMatch = src.match(/\b(BV[0-9A-Za-z]{10})\b/);
+              const embedUrl =
+                platform === "youtube" && ytMatch
+                  ? `https://www.youtube-nocookie.com/embed/${ytMatch[1]}?enablejsapi=1&rel=0`
+                  : platform === "bilibili" && biliMatch
+                    ? `https://player.bilibili.com/player.html?bvid=${biliMatch[1]}&page=${idx + 1}&high_quality=1&autoplay=0`
+                    : undefined;
+              return {
+                id: `part-${idx + 1}`,
+                kind: p.fileName?.toLowerCase().endsWith(".pdf") ? "pdf" : kind,
+                order: idx,
+                code: p.code || String(idx + 1).padStart(3, "0"),
+                title: p.title,
+                fileName: p.fileName,
+                sourceUrl: src,
+                directMediaUrl: p.directUrl,
+                embedUrl,
+                acquisitionStatus: p.directUrl || embedUrl ? "remote-stream" : "pending-download",
+                durationSec: p.durationSec || 0,
+                watchedSec: 0,
+                completed: false,
+                takeaway: "",
+                notes: [],
+              };
+            }
           ),
           needsLocalScript: true,
         };
+      } else if (platform === "youtube") {
+        resolved = await resolveYoutubeInBrowser(rawInput, customTitle);
+      } else if (platform === "bilibili") {
+        resolved = resolveBilibiliInBrowser(rawInput, customTitle);
       } else {
-        const urlTrimmed = rawInput.trim();
-        const bvid = platform === "bilibili" ? extractBilibiliBvid(urlTrimmed) : null;
-        const fallbackTitle =
-          customTitle.trim() ||
-          (bvid
-            ? `Bilibili course (${bvid})`
-            : platform === "youtube"
-              ? "YouTube lecture playlist"
-              : "Document collection");
-
-        resolved = {
-          platform,
-          title: fallbackTitle,
-          folderSlug: slugify(fallbackTitle).slice(0, 40),
-          originUrl: urlTrimmed,
-          description:
-            "Ready for local script acquisition. Once downloaded and linked in LearnTrack, all episodes and durations are parsed automatically.",
-          items: [],
-          warnings: [
-            "Without a local companion running on 127.0.0.1:4317, the upstream host blocks direct browser scraping (CORS). Copy or download the generated local script below, or run `pnpm companion` locally for live part previews.",
-          ],
-          needsLocalScript: true,
-        };
+        resolved = await resolvePdfWebpageInBrowser(rawInput, customTitle);
       }
 
       if (customTitle.trim()) {
@@ -362,8 +403,14 @@ export function SourceEnablerModal({
         title: preview.title,
         quality,
         items: preview.items,
+        osTarget,
       })
     : null;
+
+  const directDownloadableItems =
+    preview?.items.filter((i) => Boolean(i.directMediaUrl)) ?? [];
+  const canBrowserSaveToFolder =
+    supportsDirectoryPicker() && directDownloadableItems.length > 0;
 
   const handleCopyScript = async () => {
     if (!generatedScript || !disclaimerChecked) return;
@@ -376,7 +423,9 @@ export function SourceEnablerModal({
   const handleDownloadScript = () => {
     if (!generatedScript || !disclaimerChecked) return;
     onAcceptDisclaimer();
-    const blob = new Blob([generatedScript.script], { type: "text/x-shellscript" });
+    const mime =
+      osTarget === "windows" ? "application/x-bat" : "text/x-shellscript";
+    const blob = new Blob([generatedScript.script], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -415,7 +464,7 @@ export function SourceEnablerModal({
       if (!res.ok) throw new Error(data.error || "Could not start job.");
       setActiveJob(data as CompanionJob);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Companion job start failed.");
+      setError(err instanceof Error ? err.message : "Local download start failed.");
     }
   };
 
@@ -424,12 +473,69 @@ export function SourceEnablerModal({
     await fetch(`${COMPANION_URL}/api/jobs/${activeJob.id}/retry`, { method: "POST" });
   };
 
-  const handleSaveTrackToBrowser = () => {
-    if (!preview || !disclaimerChecked) return;
+  const handleOpenTrackInBrowser = () => {
+    if (!preview || preview.items.length === 0 || !disclaimerChecked) return;
     onAcceptDisclaimer();
     const built = buildTrackFromResolvedPreview(preview, activeClusterId);
     onCreateTrack(built);
     onClose();
+  };
+
+  const handleBrowserSaveToFolder = async () => {
+    if (!preview || !disclaimerChecked || !canBrowserSaveToFolder) return;
+    onAcceptDisclaimer();
+    setError(null);
+    try {
+      const handle = await pickLocalDirectory("readwrite");
+      setSavingFolder({
+        done: 0,
+        total: directDownloadableItems.length,
+        file: directDownloadableItems[0]?.fileName || "",
+      });
+
+      const { savedCount, blockedCount } = await saveDirectItemsToFolder(
+        handle,
+        preview.items,
+        (done, total, file) => setSavingFolder({ done, total, file })
+      );
+
+      const files = await readAllFilesFromHandle(handle);
+      const builtBase = buildTrackFromResolvedPreview(preview, activeClusterId);
+      const built: LearningTrack = {
+        ...builtBase,
+        folderName: handle.name || builtBase.folderName,
+        autoSyncFolderFile: savedCount > 0,
+        items: builtBase.items.map((it) =>
+          files.has(it.fileName) ? { ...it, acquisitionStatus: "local" } : it
+        ),
+      };
+
+      if (savedCount > 0) {
+        await writeTrackBackupIntoFolder(handle, built);
+      }
+
+      const notice =
+        blockedCount === 0
+          ? `Saved ${savedCount} ${savedCount === 1 ? "file" : "files"} directly into "${handle.name}".`
+          : savedCount > 0
+            ? `Saved ${savedCount} files to "${handle.name}" (${blockedCount} host-restricted — available via stream/link).`
+            : `Upstream host blocked direct file writing — opened "${built.title}" in browser mode instead.`;
+
+      onCreateTrack(built, { handle, files, notice });
+      onClose();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        // User cancelled folder picker
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not save files into the selected folder."
+        );
+      }
+    } finally {
+      setSavingFolder(null);
+    }
   };
 
   return (
@@ -444,52 +550,44 @@ export function SourceEnablerModal({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono-num text-xs text-[var(--fg-subtle)]">
-                Source &amp; script studio
+                Import external sources
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
                   companion
                     ? "bg-[var(--success-soft)] text-[var(--success)]"
-                    : "bg-[var(--bg-muted)] text-[var(--fg-muted)]"
+                    : "bg-[var(--accent-soft)] text-[var(--accent)]"
                 }`}
               >
-                <Server className="h-3 w-3" />
-                <span>
-                  {companion
-                    ? `Local companion active (127.0.0.1 · yt-dlp ${
-                        companion.tools.ytDlp ? "ready" : "missing"
-                      })`
-                    : "Browser mode (script generator)"}
-                </span>
+                {companion ? (
+                  <>
+                    <Server className="h-3 w-3" />
+                    <span>Local helper active</span>
+                  </>
+                ) : (
+                  <>
+                    <Globe className="h-3 w-3" />
+                    <span>Runs directly in your browser</span>
+                  </>
+                )}
               </span>
             </div>
             <h2 id="source-enabler-title" className="mt-0.5 text-lg font-semibold">
-              Prepare a learning track from external sources
+              Open a playlist, paper set, or course in LearnTrack
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={checkCompanion}
-              className="btn-ghost inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
-              title="Check whether `pnpm companion` is running locally on 127.0.0.1:4317"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Check companion</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-ghost inline-flex min-h-8 min-w-8 items-center justify-center p-1.5"
-              aria-label="Close source studio"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-ghost inline-flex min-h-8 min-w-8 items-center justify-center p-1.5"
+            aria-label="Close source studio"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-5 text-sm">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6 text-sm">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
@@ -553,23 +651,6 @@ export function SourceEnablerModal({
                 />
               </div>
 
-              {(platform === "bilibili" || platform === "youtube") && (
-                <div>
-                  <label className="block text-xs font-medium text-[var(--fg-muted)]">
-                    Video quality
-                  </label>
-                  <select
-                    value={quality}
-                    onChange={(e) => setQuality(e.target.value as VideoQualityPreset)}
-                    className="mt-1 min-h-9 w-full rounded-md border bg-[var(--bg)] px-3 py-1.5 text-xs text-[var(--fg)]"
-                  >
-                    <option value="1080p-h264">1080p H.264 (widest compatibility)</option>
-                    <option value="1080p-av1">1080p AV1 (smaller file size)</option>
-                    <option value="720p-h264">720p H.264 (compact)</option>
-                  </select>
-                </div>
-              )}
-
               {platform === "bibtex" && (
                 <div>
                   <label className="block text-xs font-medium text-[var(--fg-muted)]">
@@ -590,7 +671,7 @@ export function SourceEnablerModal({
 
             <div>
               <label className="block text-xs font-medium text-[var(--fg-muted)]">
-                Source URL(s) / IDs / BibTeX
+                Paste URL(s), DOIs, PMIDs, or BibTeX
               </label>
               <textarea
                 rows={4}
@@ -606,14 +687,14 @@ export function SourceEnablerModal({
                 type="button"
                 disabled={!rawInput.trim() || loading}
                 onClick={handleAnalyze}
-                className="btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-40"
+                className="btn-primary inline-flex min-h-9 items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-40"
               >
                 {loading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <BookOpen className="h-3.5 w-3.5" />
                 )}
-                <span>Analyze &amp; prepare source</span>
+                <span>{loading ? "Loading source in browser…" : "Load source preview"}</span>
               </button>
             </div>
           </div>
@@ -635,7 +716,7 @@ export function SourceEnablerModal({
                   )}
                 </div>
                 <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono-num text-xs font-semibold">
-                  Folder: {preview.folderSlug}
+                  {preview.items.length} {preview.items.length === 1 ? "item" : "items"}
                 </span>
               </div>
 
@@ -649,7 +730,7 @@ export function SourceEnablerModal({
               ))}
 
               {preview.items.length > 0 && (
-                <div className="max-h-48 overflow-y-auto divide-y rounded-md bg-[var(--bg-elevated)] text-xs">
+                <div className="max-h-52 divide-y overflow-y-auto rounded-md bg-[var(--bg-elevated)] text-xs">
                   {preview.items.map((it) => (
                     <div
                       key={it.id}
@@ -681,12 +762,10 @@ export function SourceEnablerModal({
                           }`}
                         >
                           {it.embedUrl
-                            ? "Embed ready"
+                            ? "Browser player"
                             : it.directMediaUrl
-                              ? "Direct link"
-                              : platform === "bilibili" || platform === "youtube"
-                                ? "via yt-dlp"
-                                : "Manual / gated"}
+                              ? "Direct stream / save"
+                              : "Citation entry"}
                         </span>
                       </div>
                     </div>
@@ -708,48 +787,59 @@ export function SourceEnablerModal({
                       <ShieldAlert className="h-3.5 w-3.5" />
                       <span>Learn enabler disclaimer:</span>
                     </strong>{" "}
-                    LearnTrack provides local organization and script-generation tooling
-                    only and never downloads or hosts third-party media on its server. We
-                    strongly advise against acquiring copyrighted material unlawfully or
-                    circumventing DRM / technical protection measures. I confirm that I am
-                    authorized to archive and use this source locally (Open Access, CC,
-                    own material, or lawful private copy) and act strictly at my own risk.
+                    LearnTrack provides client-side study organization only and never
+                    downloads or hosts third-party media on its server. We advise against
+                    acquiring copyrighted material unlawfully or circumventing DRM. I
+                    confirm that I am authorized to study or archive this source locally
+                    (Open Access, CC, official embed, own material, or lawful private copy)
+                    and act at my own risk.
                   </span>
                 </label>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  {preview.needsLocalScript && generatedScript && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={!disclaimerChecked}
-                        onClick={handleCopyScript}
-                        className="btn-ghost inline-flex items-center gap-1.5 bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium disabled:opacity-40"
-                      >
-                        {copiedScript ? (
-                          <Check className="h-3.5 w-3.5 text-[var(--success)]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        <span>
-                          {copiedScript
-                            ? "Script copied"
-                            : `Copy script (${generatedScript.fileName})`}
-                        </span>
-                      </button>
+              {savingFolder && (
+                <div className="space-y-1.5 rounded-md bg-[var(--bg-elevated)] p-3 text-xs">
+                  <div className="flex items-center justify-between font-mono-num">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>
+                        Saving files directly into your folder ({savingFolder.done}/
+                        {savingFolder.total})…
+                      </span>
+                    </span>
+                    <span className="truncate text-[var(--fg-subtle)]">
+                      {savingFolder.file}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-[width]"
+                      style={{
+                        width: `${Math.round(
+                          (savingFolder.done / Math.max(1, savingFolder.total)) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
-                      <button
-                        type="button"
-                        disabled={!disclaimerChecked}
-                        onClick={handleDownloadScript}
-                        className="btn-ghost inline-flex items-center gap-1.5 bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium disabled:opacity-40"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Download script</span>
-                      </button>
-                    </>
+              {preview.items.length > 0 && (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  {canBrowserSaveToFolder && (
+                    <button
+                      type="button"
+                      disabled={!disclaimerChecked || Boolean(savingFolder)}
+                      onClick={handleBrowserSaveToFolder}
+                      className="btn-ghost inline-flex min-h-9 items-center gap-1.5 bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold disabled:opacity-40"
+                    >
+                      <FolderDown className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      <span>
+                        Save {directDownloadableItems.length}{" "}
+                        {directDownloadableItems.length === 1 ? "file" : "files"} to local
+                        folder &amp; open
+                      </span>
+                    </button>
                   )}
 
                   {companion && preview.needsLocalScript && (
@@ -757,26 +847,111 @@ export function SourceEnablerModal({
                       type="button"
                       disabled={!disclaimerChecked || activeJob?.status === "running"}
                       onClick={handleStartCompanionJob}
-                      className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold disabled:opacity-40"
+                      className="btn-ghost inline-flex min-h-9 items-center gap-1.5 bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold disabled:opacity-40"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>Run locally via companion</span>
+                      <span>Download offline via local helper</span>
                     </button>
                   )}
-                </div>
 
-                {preview.items.length > 0 && (
                   <button
                     type="button"
-                    disabled={!disclaimerChecked}
-                    onClick={handleSaveTrackToBrowser}
-                    className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-40"
+                    disabled={!disclaimerChecked || Boolean(savingFolder)}
+                    onClick={handleOpenTrackInBrowser}
+                    className="btn-primary inline-flex min-h-9 items-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-40"
                   >
                     <Check className="h-3.5 w-3.5" />
-                    <span>Create track ({preview.items.length} sources)</span>
+                    <span>
+                      Open track in browser ({preview.items.length}{" "}
+                      {preview.items.length === 1 ? "item" : "items"})
+                    </span>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
+
+              {preview.needsLocalScript && generatedScript && (
+                <details className="rounded-md bg-[var(--bg-elevated)] text-xs">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]">
+                    <span>
+                      Optional: Download offline files onto your computer (Windows / Mac /
+                      Linux)
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  </summary>
+                  <div className="space-y-3 border-t px-3.5 py-3">
+                    <p className="text-[var(--fg-muted)]">
+                      You can already study immediately in your browser above. If you also
+                      want offline <code>.mp4</code> or <code>.pdf</code> files on disk
+                      (for frame snapshots &amp; offline travel), download a helper script
+                      for your system and link the folder afterwards:
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(
+                        [
+                          { id: "windows", label: "Windows (.bat)" },
+                          { id: "mac", label: "macOS (.command)" },
+                          { id: "linux", label: "Linux (.sh)" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setOsTarget(opt.id)}
+                          className={`min-h-8 rounded-md border px-2.5 py-1 text-xs font-medium ${
+                            osTarget === opt.id
+                              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]"
+                              : "bg-[var(--bg)] text-[var(--fg-muted)]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+
+                      {(platform === "bilibili" || platform === "youtube") && (
+                        <select
+                          aria-label="Offline video quality"
+                          value={quality}
+                          onChange={(e) => setQuality(e.target.value as VideoQualityPreset)}
+                          className="min-h-8 rounded-md border bg-[var(--bg)] px-2.5 py-1 text-xs text-[var(--fg)]"
+                        >
+                          <option value="1080p-h264">1080p H.264</option>
+                          <option value="1080p-av1">1080p AV1</option>
+                          <option value="720p-h264">720p H.264</option>
+                        </select>
+                      )}
+                    </div>
+
+                    <p className="text-[var(--fg-subtle)]">{generatedScript.summary}</p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!disclaimerChecked}
+                        onClick={handleDownloadScript}
+                        className="btn-ghost inline-flex min-h-8 items-center gap-1.5 bg-[var(--bg)] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download {generatedScript.fileName}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!disclaimerChecked}
+                        onClick={handleCopyScript}
+                        className="btn-ghost inline-flex min-h-8 items-center gap-1.5 bg-[var(--bg)] px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {copiedScript ? (
+                          <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedScript ? "Copied" : "Copy commands"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              )}
             </div>
           )}
 
@@ -797,7 +972,7 @@ export function SourceEnablerModal({
                     <button
                       type="button"
                       onClick={handleRetryFailedParts}
-                      className="btn-ghost inline-flex items-center gap-1.5 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+                      className="btn-ghost inline-flex min-h-8 items-center gap-1.5 bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>Retry failed parts</span>
@@ -821,7 +996,7 @@ export function SourceEnablerModal({
                           : part.status === "failed"
                             ? "Failed"
                             : part.status === "verifying"
-                              ? "ffprobe…"
+                              ? "Verifying…"
                               : `${part.progressPct}%`}
                       </span>
                     </div>

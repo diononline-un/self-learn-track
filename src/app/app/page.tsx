@@ -1035,7 +1035,20 @@ export default function WorkspaceAppPage() {
           }))
         }
         onClose={() => setSourceModalOpen(false)}
-        onCreateTrack={(newTrack) => {
+        onCreateTrack={(newTrack, linkedFolder) => {
+          if (linkedFolder) {
+            setHandlesByTrack((prev) => ({
+              ...prev,
+              [newTrack.id]: linkedFolder.handle,
+            }));
+            if (linkedFolder.files.size > 0) {
+              setFilesByTrack((prev) => ({
+                ...prev,
+                [newTrack.id]: linkedFolder.files,
+              }));
+            }
+            saveDirectoryHandle(newTrack.id, linkedFolder.handle).catch(() => {});
+          }
           setWorkspace((prev) => ({
             ...prev,
             tracks: [newTrack, ...prev.tracks],
@@ -1043,7 +1056,7 @@ export default function WorkspaceAppPage() {
             lastSavedAt: new Date().toISOString(),
           }));
           setActiveTrackId(newTrack.id);
-          showNotice(`Created track "${newTrack.title}".`);
+          showNotice(linkedFolder?.notice || `Opened track "${newTrack.title}".`);
         }}
       />
 

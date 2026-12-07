@@ -33,6 +33,11 @@ import type {
   TrackItem,
 } from "@/lib/types";
 import { parseVttOrSrt, type TranscriptCue } from "@/lib/vtt-parser";
+import {
+  extractYoutubeVideoId,
+  loadYoutubeIframeApi,
+  type YTPlayerInstance,
+} from "@/lib/youtube-browser";
 import { SimpleMarkdown } from "./SimpleMarkdown";
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -69,9 +74,13 @@ export function CourseWorkspace({
 }: CourseWorkspaceProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ytMountRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const lastPlayTickRef = useRef<number | null>(null);
+  const [ytApiFallbackIframe, setYtApiFallbackIframe] = useState(false);
+  const [ytEmbedBlocked, setYtEmbedBlocked] = useState(false);
 
   const [editorOverride, setEditorOverride] = useState<boolean | null>(null);
   const [playlistOverride, setPlaylistOverride] = useState<boolean | null>(null);
@@ -190,11 +199,26 @@ export function CourseWorkspace({
   const isMarkdown = activeItem?.kind === "markdown";
   const isEmbed = activeItem?.kind === "embed";
   const isVideo = !isPdf && !isAudio && !isMarkdown && !isEmbed;
+  const youtubeVideoId =
+    isVideo && !playableUrl && activeItem?.embedUrl
+      ? extractYoutubeVideoId(activeItem.embedUrl) ||
+        extractYoutubeVideoId(activeItem.sourceUrl)
+      : null;
 
   const stats = useMemo(() => computeTrackStats(track), [track]);
 
   const getActiveMediaEl = (): HTMLMediaElement | null =>
     videoRef.current || audioRef.current;
+
+  const getCurrentPlaybackSecond = useCallback((): number => {
+    const media = videoRef.current || audioRef.current;
+    if (media) return Math.floor(media.currentTime || 0);
+    const ytCur = ytPlayerRef.current?.getCurrentTime?.();
+    if (typeof ytCur === "number" && Number.isFinite(ytCur)) {
+      return Math.floor(ytCur);
+    }
+    return Math.floor(activeItem?.watchedSec ?? 0);
+  }, [activeItem?.watchedSec]);
 
   const selectItem = useCallback(
     (itemId: string, seekOrPage?: number) => {
@@ -240,12 +264,18 @@ export function CourseWorkspace({
         return;
       }
       const media = getActiveMediaEl();
-      if (!media) {
-        pendingSeekRef.current = pos;
+      if (media) {
+        media.currentTime = Math.max(0, pos);
+        media.play().catch(() => {});
         return;
       }
-      media.currentTime = Math.max(0, pos);
-      media.play().catch(() => {});
+      if (ytPlayerRef.current?.seekTo) {
+        ytPlayerRef.current.seekTo(Math.max(0, pos), true);
+        ytPlayerRef.current.playVideo?.();
+        setNoteTimestamp(Math.floor(Math.max(0, pos)));
+        return;
+      }
+      pendingSeekRef.current = pos;
     },
     [activeItem, isPdf, onUpdateTrack]
   );
@@ -284,10 +314,7 @@ export function CourseWorkspace({
 
   const startPinDraft = useCallback(
     (opts?: { revisit?: boolean; withSnapshot?: boolean }) => {
-      const media = getActiveMediaEl();
-      const currentPos = isPdf
-        ? pdfPageInput
-        : Math.floor(media?.currentTime ?? activeItem?.watchedSec ?? 0);
+      const currentPos = isPdf ? pdfPageInput : getCurrentPlaybackSecond();
       setEditorOverride(true);
       setNotesTab("lesson");
       setNoteTimestamp(currentPos);
@@ -298,15 +325,12 @@ export function CourseWorkspace({
       }
       setTimeout(() => noteInputRef.current?.focus(), 30);
     },
-    [activeItem?.watchedSec, captureVideoSnapshot, isPdf, pdfPageInput]
+    [captureVideoSnapshot, getCurrentPlaybackSecond, isPdf, pdfPageInput]
   );
 
   const quickBookmarkNow = useCallback(() => {
     if (!activeItem) return;
-    const media = getActiveMediaEl();
-    const currentPos = isPdf
-      ? pdfPageInput
-      : Math.floor(media?.currentTime ?? activeItem.watchedSec ?? 0);
+    const currentPos = isPdf ? pdfPageInput : getCurrentPlaybackSecond();
     const newNote: TimestampNote = {
       id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       timestampSec: currentPos,
@@ -330,7 +354,7 @@ export function CourseWorkspace({
       ),
     }));
     setEditorOverride(true);
-  }, [activeItem, isPdf, onUpdateTrack, pdfPageInput]);
+  }, [activeItem, getCurrentPlaybackSecond, isPdf, onUpdateTrack, pdfPageInput]);
 
   const handleSaveNote = useCallback(
     (e: React.FormEvent) => {
@@ -430,16 +454,29 @@ export function CourseWorkspace({
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const media = getActiveMediaEl();
+      const yt = ytPlayerRef.current;
       if (e.key === " ") {
         if (media && target !== media) {
           e.preventDefault();
           if (media.paused) media.play().catch(() => {});
           else media.pause();
+        } else if (yt?.getPlayerState) {
+          e.preventDefault();
+          if (yt.getPlayerState() === 1) yt.pauseVideo?.();
+          else yt.playVideo?.();
         }
-      } else if (e.key.toLowerCase() === "j" && media) {
-        media.currentTime = Math.max(0, media.currentTime - 10);
-      } else if (e.key.toLowerCase() === "l" && media) {
-        media.currentTime = Math.min(media.duration || Infinity, media.currentTime + 10);
+      } else if (e.key.toLowerCase() === "j") {
+        if (media) {
+          media.currentTime = Math.max(0, media.currentTime - 10);
+        } else if (yt?.seekTo && yt.getCurrentTime) {
+          yt.seekTo(Math.max(0, yt.getCurrentTime() - 10), true);
+        }
+      } else if (e.key.toLowerCase() === "l") {
+        if (media) {
+          media.currentTime = Math.min(media.duration || Infinity, media.currentTime + 10);
+        } else if (yt?.seekTo && yt.getCurrentTime) {
+          yt.seekTo(yt.getCurrentTime() + 10, true);
+        }
       } else if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         startPinDraft();
@@ -471,7 +508,149 @@ export function CourseWorkspace({
   useEffect(() => {
     const media = getActiveMediaEl();
     if (media) media.playbackRate = track.playbackRate || 1;
+    ytPlayerRef.current?.setPlaybackRate?.(track.playbackRate || 1);
   }, [track.playbackRate, playableUrl]);
+
+  useEffect(() => {
+    setYtEmbedBlocked(false);
+    setYtApiFallbackIframe(false);
+    if (!youtubeVideoId || !activeItem) {
+      ytPlayerRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let player: YTPlayerInstance | null = null;
+    let tickTimer = 0;
+    const itemId = activeItem.id;
+    const initialStart =
+      pendingSeekRef.current !== null
+        ? Math.floor(Math.max(0, pendingSeekRef.current))
+        : activeItem.watchedSec > 3 && !activeItem.completed
+          ? Math.floor(activeItem.watchedSec)
+          : 0;
+    pendingSeekRef.current = null;
+
+    (async () => {
+      const YT = await loadYoutubeIframeApi();
+      if (cancelled) return;
+      if (!YT?.Player || !ytMountRef.current) {
+        setYtApiFallbackIframe(true);
+        return;
+      }
+
+      ytMountRef.current.innerHTML = "";
+      const targetDiv = document.createElement("div");
+      ytMountRef.current.appendChild(targetDiv);
+
+      player = new YT.Player(targetDiv, {
+        host: "https://www.youtube-nocookie.com",
+        width: "100%",
+        height: "100%",
+        videoId: youtubeVideoId,
+        playerVars: {
+          rel: 0,
+          playsinline: 1,
+          modestbranding: 1,
+          ...(initialStart > 0 ? { start: initialStart } : {}),
+        },
+        events: {
+          onReady: (ev) => {
+            if (cancelled) return;
+            ytPlayerRef.current = ev.target;
+            ev.target.setPlaybackRate?.(track.playbackRate || 1);
+            const dur = Math.round(ev.target.getDuration?.() || 0);
+            if (dur > 0) {
+              onUpdateTrack((prev) => ({
+                ...prev,
+                items: prev.items.map((it) =>
+                  it.id === itemId && Math.abs(it.durationSec - dur) > 1
+                    ? { ...it, durationSec: dur }
+                    : it
+                ),
+              }));
+            }
+          },
+          onStateChange: (ev) => {
+            if (cancelled) return;
+            if (ev.data === 1) {
+              lastPlayTickRef.current = Date.now();
+            } else {
+              lastPlayTickRef.current = null;
+            }
+            if (ev.data === 0) {
+              onUpdateTrack((prev) => ({
+                ...prev,
+                updatedAt: new Date().toISOString(),
+                items: prev.items.map((it) =>
+                  it.id === itemId ? { ...it, completed: true } : it
+                ),
+              }));
+            }
+          },
+          onError: (ev) => {
+            if (cancelled) return;
+            if (ev.data === 101 || ev.data === 150 || ev.data === 100) {
+              setYtEmbedBlocked(true);
+            }
+          },
+        },
+      });
+
+      tickTimer = window.setInterval(() => {
+        const p = ytPlayerRef.current;
+        if (!p || cancelled) return;
+        const curSec = Math.floor(p.getCurrentTime?.() || 0);
+        const state = p.getPlayerState?.();
+        if (state === 1 || curSec > 0) {
+          setNoteTimestamp(curSec);
+        }
+        if (state === 1) {
+          const nowMs = Date.now();
+          if (lastPlayTickRef.current !== null) {
+            const elapsed = (nowMs - lastPlayTickRef.current) / 1000;
+            if (elapsed >= 2 && elapsed < 15) {
+              onAddStudySeconds(Math.round(elapsed));
+              lastPlayTickRef.current = nowMs;
+            }
+          } else {
+            lastPlayTickRef.current = nowMs;
+          }
+
+          if (Math.abs(curSec - lastSavedWatchRef.current) >= 3) {
+            lastSavedWatchRef.current = curSec;
+            const dur = Math.round(p.getDuration?.() || 0);
+            const autoDone = dur > 0 && curSec / dur >= 0.9;
+            onUpdateTrack((prev) => ({
+              ...prev,
+              updatedAt: new Date().toISOString(),
+              items: prev.items.map((it) =>
+                it.id === itemId
+                  ? {
+                      ...it,
+                      watchedSec: curSec,
+                      durationSec: dur || it.durationSec,
+                      completed: it.completed || autoDone,
+                    }
+                  : it
+              ),
+            }));
+          }
+        }
+      }, 1000);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (tickTimer) window.clearInterval(tickTimer);
+      ytPlayerRef.current = null;
+      try {
+        player?.destroy();
+      } catch {
+        // Ignore teardown race
+      }
+    };
+  }, [activeItem?.id, youtubeVideoId]);
 
   const handleLoadedMetadata = () => {
     const media = getActiveMediaEl();
@@ -586,6 +765,7 @@ export function CourseWorkspace({
     n.unit === "page" ? `Page ${n.timestampSec}` : formatTimestamp(n.timestampSec);
 
   const hasVideoStream = Boolean(isVideo && playableUrl && activeItem);
+  const hasVideoEmbed = Boolean(isVideo && !playableUrl && activeItem?.embedUrl);
 
   return (
     <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 sm:px-6">
@@ -622,6 +802,18 @@ export function CourseWorkspace({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {(!filesMap || filesMap.size === 0) &&
+              track.items.some((i) => Boolean(i.embedUrl || i.directMediaUrl)) && (
+                <button
+                  type="button"
+                  onClick={onSelectFolderForTrack}
+                  className="btn-ghost inline-flex min-h-8 items-center gap-1.5 px-2.5 py-1 font-medium"
+                  title="Optionally connect a folder of downloaded offline files"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Link offline folder</span>
+                </button>
+              )}
             {filesMap && filesMap.size > 0 && hasSavedHandle && (
               <button
                 type="button"
@@ -729,7 +921,7 @@ export function CourseWorkspace({
                   ? "min-h-[55vh] bg-[var(--bg-elevated)] p-6 sm:p-8"
                   : (isEmbed && activeItem?.embedUrl) || (isAudio && playableUrl)
                     ? "bg-[var(--bg-elevated)] p-6"
-                    : hasVideoStream
+                    : hasVideoStream || hasVideoEmbed
                       ? "flex aspect-video items-center justify-center bg-black"
                       : "flex aspect-video items-center justify-center bg-[var(--bg-elevated)]"
             } ${isDraggingOver ? "ring-2 ring-[var(--accent)]" : ""}`}
@@ -738,10 +930,60 @@ export function CourseWorkspace({
               <iframe
                 src={activeItem.embedUrl}
                 title={activeItem.title}
-                className="h-[352px] w-full rounded-lg border-0"
+                className={`${
+                  activeItem.embedUrl.includes("youtube")
+                    ? "aspect-video w-full"
+                    : "h-[352px] w-full"
+                } rounded-lg border-0`}
                 allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
                 loading="lazy"
               />
+            ) : hasVideoEmbed && activeItem ? (
+              ytEmbedBlocked ? (
+                <div className="mx-auto flex max-w-md flex-col items-center justify-center p-6 text-center text-[var(--fg)]">
+                  <Play className="mb-3 h-8 w-8 text-[var(--accent)]" />
+                  <h2 className="text-base font-semibold">
+                    External embedding disabled by uploader
+                  </h2>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-muted)]">
+                    The channel owner restricts embedded playback on external sites. You
+                    can watch directly on the source platform while keeping your notes
+                    here, or link a local offline file.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    {activeItem.sourceUrl && (
+                      <a
+                        href={activeItem.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-primary inline-flex min-h-8 items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                      >
+                        <span>Watch on source platform</span>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onSelectFolderForTrack}
+                      className="btn-ghost inline-flex min-h-8 items-center gap-1.5 bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      <span>Link local folder</span>
+                    </button>
+                  </div>
+                </div>
+              ) : youtubeVideoId && !ytApiFallbackIframe ? (
+                <div ref={ytMountRef} className="h-full w-full" />
+              ) : (
+                <iframe
+                  key={activeItem.id}
+                  src={activeItem.embedUrl}
+                  title={activeItem.title}
+                  className="h-full w-full border-0"
+                  allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                  allowFullScreen
+                />
+              )
             ) : isMarkdown && markdownContent !== null ? (
               <div className="max-h-[70vh] overflow-y-auto pr-2">
                 <SimpleMarkdown content={markdownContent} />
